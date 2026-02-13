@@ -11,16 +11,16 @@ import {INexaAsset} from "../interfaces/INexa_Asset.sol";
 import {INexaAssetManager} from "../interfaces/INexa_AssetManager.sol";
 import {INexaAssetFactory} from "../interfaces/INexa_AssetFactory.sol";
 
-/// @title OwnmaliOrderManager
+/// @title NexaOrderManager
 /// @notice Manages token purchase orders and per-user lock records used to enforce lock-up during transfers.
-contract OwnmaliOrderManager is
+contract NexaOrderManager is
     Initializable,
     UUPSUpgradeable,
     AccessControlUpgradeable,
     PausableUpgradeable,
     ReentrancyGuardUpgradeable
 {
-    address public assetToken; // token contract (OwnmaliAsset)
+    address public assetToken; // token contract (NexaAsset)
     address public assetManager; // asset manager that actually does transfers
     address public assetOwner;
     uint256 public orderCounter;

@@ -29,7 +29,7 @@ contract NexaAssetManager is
         address assetToken;
     }
 
-    uint256 private constant _STORAGE_SLOT = uint256(keccak256("ownmali.manager.v1")) - 1;
+    uint256 private constant _STORAGE_SLOT = uint256(keccak256("nexa.manager.v1")) - 1;
 
     function _s() private pure returns (StorageV1 storage s) {
         bytes32 slot = bytes32(_STORAGE_SLOT);

@@ -26,7 +26,7 @@ import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/se
 //////////////////////////////////////////////////////////////*/
 
 /**
- * @title Ownmali_Authority
+ * @title Nexa_Authority
  *
  * @notice
  * Root authority contract coordinating:
@@ -37,10 +37,10 @@ import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/se
  *
  * @dev
  * This contract acts as the **single source of truth** for compliance
- * and identity operations across the Ownmali ecosystem.
+ * and identity operations across the Nexa ecosystem.
  */
 
-contract Ownmali_Authority is
+contract Nexa_Authority is
     Initializable,
     UUPSUpgradeable,
     PausableUpgradeable,
@@ -62,7 +62,7 @@ contract Ownmali_Authority is
     /// @notice Factory for deploying identities and token identities
     IdFactory public idFactory;
 
-    /// @notice Default claim issuer operated by Ownmali
+    /// @notice Default claim issuer operated by Nexa
     ClaimIssuer public claimIssuer;
 
     // ======================= ERC-3643 ========================
@@ -278,7 +278,7 @@ contract Ownmali_Authority is
                 TRUSTED ISSUERS REGISTRY
     //////////////////////////////////////////////////////////////*/
 
-    function addTrustedIssuerAsOwnmaliAuthority(uint256[] calldata topics) external onlyOwnerAndAgent {
+    function addTrustedIssuerAsNexaAuthority(uint256[] calldata topics) external onlyOwnerAndAgent {
         trustedIssuersRegistry.addTrustedIssuer(claimIssuer, topics);
     }
 

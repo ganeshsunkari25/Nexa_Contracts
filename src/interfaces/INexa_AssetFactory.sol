@@ -20,7 +20,7 @@ interface INexaAssetFactory {
     }
 
 
-    function initialize(address _registry, address _asset, address _assetMgr, address _orderMgr, address _admin, address _ownmaliAuthority)
+    function initialize(address _registry, address _asset, address _assetMgr, address _orderMgr, address _admin, address _nexaAuthority)
         external;
 
 

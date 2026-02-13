@@ -7,10 +7,10 @@ import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/U
 import {AccessControlUpgradeable} from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/security/PausableUpgradeable.sol";
 
-/// @title OwnmaliRegistry
+/// @title NexaRegistry
 /// @notice Central registry for managing SPVs and their Assets.
 
-contract OwnmaliRegistry is
+contract NexaRegistry is
     Initializable,
     UUPSUpgradeable,
     AccessControlUpgradeable,
@@ -37,7 +37,7 @@ contract OwnmaliRegistry is
     address public spvFactory;
     address public assetFactory;
 
-    /// @custom:storage-location erc7201:ownmali.registry.v1
+    /// @custom:storage-location erc7201:nexa.registry.v1
     struct StorageV1 {
         bool initialized;
         uint256 spvCount;
@@ -45,7 +45,7 @@ contract OwnmaliRegistry is
         uint256[47] __gap;
     }
 
-    uint256 private constant _SLOT = uint256(keccak256("ownmali.registry.v1")) - 1;
+    uint256 private constant _SLOT = uint256(keccak256("nexa.registry.v1")) - 1;
 
     function _s() private pure returns (StorageV1 storage s) {
         bytes32 slot = bytes32(_SLOT);

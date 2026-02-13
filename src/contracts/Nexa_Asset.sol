@@ -11,7 +11,7 @@ import {NexaToken} from "./Nexa_Token.sol";
 import {INexaAssetFactory} from "../interfaces/INexa_AssetFactory.sol";
 import {INexaOrderManager} from "../interfaces/INexa_OrderManager.sol";
 
-/// @title OwnmaliAsset (ERC-3643 Standard) with per-transfer lock tracking
+/// @title NexaAsset (ERC-3643 Standard) with per-transfer lock tracking
 contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable, NexaToken {
     bytes32 public assetId;
     bytes32 public metaCID;

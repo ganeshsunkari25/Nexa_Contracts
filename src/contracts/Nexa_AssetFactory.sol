@@ -89,7 +89,7 @@ contract NexaAssetFactory is
         address _assetMgr,
         address _orderMgr,
         address _admin,
-        address _ownmaliAuthority
+        address _nexaAuthority
     ) external initializer {
         // Initialize parent contracts
         __AccessControl_init();
@@ -108,7 +108,7 @@ contract NexaAssetFactory is
         assetImpl = _asset;
         assetMgrImpl = _assetMgr;
         orderMgrImpl = _orderMgr;
-        nexaAuthority = INexaAuthority(_ownmaliAuthority);
+        nexaAuthority = INexaAuthority(_nexaAuthority);
 
         // First grant DEFAULT_ADMIN_ROLE to _admin
         _grantRole(DEFAULT_ADMIN_ROLE, _admin);
@@ -172,7 +172,7 @@ contract NexaAssetFactory is
             )
         );
 
-        //call createTokenOnchainIdentity in ownmaliAuthority
+        //call createTokenOnchainIdentity in nexaAuthority
         address tokenOnchainAddress =
             INexaAuthority(nexaAuthority).createTokenOnchainIdentityInIdFactory(asset, p.assetOwner, p.assetId);
         INexaAsset(asset).setOnchainID(tokenOnchainAddress);

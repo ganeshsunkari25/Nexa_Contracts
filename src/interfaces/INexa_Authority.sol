@@ -91,7 +91,7 @@ interface INexaAuthority {
                     TRUSTED ISSUERS REGISTRY
     //////////////////////////////////////////////////////////////*/
 
-    function addTrustedIssuerAsOwnmaliAuthority(uint256[] calldata topics) external;
+    function addTrustedIssuerAsNexaAuthority(uint256[] calldata topics) external;
 
     function addTrustedIssuerToTrustedIssuersRegistry(IClaimIssuer trustedIssuer, uint256[] calldata claimTopics)
         external;

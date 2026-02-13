@@ -2,8 +2,8 @@
 pragma solidity =0.8.17;
 
 /**
- * @title  OwnmaliValidation
- * @notice Common validation helpers used across the Ownmali protocol
+ * @title  NexaValidation
+ * @notice Common validation helpers used across the Nexa protocol
  * @dev    Library → pure functions only, no state
  */
 library NexaValidation {

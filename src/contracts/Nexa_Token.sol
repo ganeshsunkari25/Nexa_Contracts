@@ -443,6 +443,6 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         emit Approval(_owner, _spender, _amount);
     }
 
-    /// @dev Hook called before every transfer/mint/burn. Overridden by OwnmaliAsset.
+    /// @dev Hook called before every transfer/mint/burn. Overridden by NexaAsset.
     function _beforeTokenTransfer(address _from, address _to, uint256 _amount) internal virtual {}
 }
