@@ -22,6 +22,17 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         require(_tokenPaused, "Pausable: not paused");
         _;
     }
+    /*//////////////////////////////////////////////////////////////
+                                ERRORS
+    //////////////////////////////////////////////////////////////*/
+    error LengthMismatch();
+    error InsufficientBalance();
+    error TransferAmountExceedsBalance();
+    error ZeroAddress();
+    error InvalidKey();
+    error InvalidRecipient();
+    error InvalidIdentity();
+    error CompilanceNotFollowed();
 
     /*//////////////////////////////////////////////////////////////
                                 INITIALIZER
@@ -90,7 +101,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
 
     /// @dev See {IToken-batchTransfer}.
     function batchTransfer(address[] calldata _toList, uint256[] calldata _amounts) external override {
-        require(_toList.length == _amounts.length, "Length mismatch");
+        if(_toList.length != _amounts.length) revert LengthMismatch();
         for (uint256 i = 0; i < _toList.length; i++) {
             transfer(_toList[i], _amounts[i]);
         }
@@ -106,7 +117,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         address _from = msg.sender;
 
         require(!_frozen[_to] && !_frozen[_from], "wallet is frozen");
-        require(_amount <= balanceOf(_from) - _frozenTokens[_from], "Insufficient Balance");
+        if(_amount > balanceOf(_from) - _frozenTokens[_from]) revert InsufficientBalance();
 
         _transfer(_from, _to, _amount);
         _tokenCompliance.transferred(_from, _to, _amount);
@@ -128,7 +139,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         returns (bool)
     {
         require(!_frozen[_to] && !_frozen[_from], "wallet is frozen");
-        require(_amount <= balanceOf(_from) - _frozenTokens[_from], "Insufficient Balance");
+        if(_amount > balanceOf(_from) - _frozenTokens[_from]) revert InsufficientBalance();
 
         uint256 currentAllowance = _allowances[_from][msg.sender];
         require(currentAllowance >= _amount, "Allowance exceeded");
@@ -148,28 +159,28 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         external
         override
     {
-        require(_fromList.length == _toList.length && _toList.length == _amounts.length, "Length mismatch");
+        if(_fromList.length != _toList.length || _toList.length != _amounts.length) revert LengthMismatch();
         for (uint256 i = 0; i < _fromList.length; i++) {
             forcedTransfer(_fromList[i], _toList[i], _amounts[i]);
         }
     }
 
     function batchMint(address[] calldata _toList, uint256[] calldata _amounts) external override {
-        require(_toList.length == _amounts.length, "Length mismatch");
+        if(_toList.length != _amounts.length) revert LengthMismatch();
         for (uint256 i = 0; i < _toList.length; i++) {
             mint(_toList[i], _amounts[i]);
         }
     }
 
     function batchBurn(address[] calldata _userAddresses, uint256[] calldata _amounts) external override {
-        require(_userAddresses.length == _amounts.length, "Length mismatch");
+        if(_userAddresses.length != _amounts.length) revert LengthMismatch(); 
         for (uint256 i = 0; i < _userAddresses.length; i++) {
             burn(_userAddresses[i], _amounts[i]);
         }
     }
 
     function batchSetAddressFrozen(address[] calldata _userAddresses, bool[] calldata _freeze) external override {
-        require(_userAddresses.length == _freeze.length, "Length mismatch");
+        if(_userAddresses.length != _freeze.length) revert LengthMismatch();
         for (uint256 i = 0; i < _userAddresses.length; i++) {
             setAddressFrozen(_userAddresses[i], _freeze[i]);
         }
@@ -179,7 +190,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         external
         override
     {
-        require(_userAddresses.length == _amounts.length, "Length mismatch");
+        if(_userAddresses.length != _amounts.length) revert LengthMismatch();
         for (uint256 i = 0; i < _userAddresses.length; i++) {
             freezePartialTokens(_userAddresses[i], _amounts[i]);
         }
@@ -189,7 +200,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         external
         override
     {
-        require(_userAddresses.length == _amounts.length, "Length mismatch");
+        if(_userAddresses.length != _amounts.length) revert LengthMismatch();
         for (uint256 i = 0; i < _userAddresses.length; i++) {
             unfreezePartialTokens(_userAddresses[i], _amounts[i]);
         }
@@ -204,11 +215,11 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         onlyRole(DEFAULT_ADMIN_ROLE)
         returns (bool)
     {
-        require(balanceOf(_lostWallet) != 0, "no tokens to recover");
+        if(balanceOf(_lostWallet) == 0) revert InsufficientBalance();
 
         IIdentity _onchainID = IIdentity(_investorOnchainID);
         bytes32 _key = keccak256(abi.encode(_newWallet));
-        require(_onchainID.keyHasPurpose(_key, 1), "Key has no purpose");
+        if(!_onchainID.keyHasPurpose(_key, 1)) revert InvalidKey();
 
         uint256 investorTokens = balanceOf(_lostWallet);
         uint256 frozenTokens = _frozenTokens[_lostWallet];
@@ -310,7 +321,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         onlyRole(DEFAULT_ADMIN_ROLE)
         returns (bool)
     {
-        require(balanceOf(_from) >= _amount, "sender balance too low");
+        if(balanceOf(_from) < _amount) revert InsufficientBalance();
 
         uint256 freeBalance = balanceOf(_from) - _frozenTokens[_from];
         if (_amount > freeBalance) {
@@ -319,7 +330,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
             emit TokensUnfrozen(_from, tokensToUnfreeze);
         }
 
-        require(_tokenIdentityRegistry.isVerified(_to), "Recipient not verified");
+        if(!_tokenIdentityRegistry.isVerified(_to)) revert InvalidRecipient();
 
         _transfer(_from, _to, _amount);
         _tokenCompliance.transferred(_from, _to, _amount);
@@ -328,8 +339,8 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
     }
 
     function mint(address _to, uint256 _amount) public override onlyRole(DEFAULT_ADMIN_ROLE) {
-        require(_tokenIdentityRegistry.isVerified(_to), "Identity is not verified");
-        require(_tokenCompliance.canTransfer(address(0), _to, _amount), "Compliance not followed");
+        if(!_tokenIdentityRegistry.isVerified(_to)) revert InvalidIdentity();
+        if(!_tokenCompliance.canTransfer(address(0), _to, _amount)) revert CompilanceNotFollowed();
 
         _mint(_to, _amount);
         _tokenCompliance.created(_to, _amount);
@@ -397,11 +408,11 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
 
     /// @dev Core transfer primitive. All external transfers ultimately go here.
     function _transfer(address _from, address _to, uint256 _amount) internal virtual {
-        require(_from != address(0), "ERC20: transfer from zero address");
-        require(_to != address(0), "ERC20: transfer to zero address");
+        if(_from == address(0)) revert ZeroAddress();
+        if(_to == address(0)) revert ZeroAddress();
 
         uint256 fromBalance = _balances[_from];
-        require(fromBalance >= _amount, "ERC20: transfer amount exceeds balance");
+        if(fromBalance < _amount) revert TransferAmountExceedsBalance();
 
         _beforeTokenTransfer(_from, _to, _amount);
 

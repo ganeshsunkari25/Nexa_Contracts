@@ -10,6 +10,7 @@ import {NexaValidation} from "./Nexa_Validation.sol";
 import {INexaAsset} from "../interfaces/INexa_Asset.sol";
 import {INexaAssetManager} from "../interfaces/INexa_AssetManager.sol";
 import {INexaAssetFactory} from "../interfaces/INexa_AssetFactory.sol";
+import {INexaSPV} from "../interfaces/INexa_SPV.sol";
 
 /// @title NexaOrderManager
 /// @notice Manages token purchase orders and per-user lock records used to enforce lock-up during transfers.
@@ -120,6 +121,8 @@ contract NexaOrderManager is
 
         // Interactions - transfer tokens from assetOwner to investor through assetManager
         INexaAssetManager(assetManager).transferTokens(po.investor, po.amount);
+
+        INexaSPV(assetFactoryAddress.getAssetSPV(assetToken)).addInvestor(po.investor);
 
         emit OrderCompleted(orderId_, po.investor, po.amount);
     }

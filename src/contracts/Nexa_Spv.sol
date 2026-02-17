@@ -7,6 +7,9 @@ import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/security/
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {AccessControlUpgradeable} from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 
+import {INexaRegistry} from "../interfaces/INexa_Registry.sol";
+import {INexaAssetFactory} from "../interfaces/INexa_AssetFactory.sol";
+
 contract NexaSPV is Initializable, AccessControlUpgradeable, UUPSUpgradeable, PausableUpgradeable {
     using EnumerableSet for EnumerableSet.AddressSet;
 
@@ -22,6 +25,31 @@ contract NexaSPV is Initializable, AccessControlUpgradeable, UUPSUpgradeable, Pa
     event InvestorRemoved(address indexed investor);
     event RegistryUpdated(address indexed newRegistry);
     event MetaCIDUpdated(bytes32 indexed newMetaCID);
+
+    error Unauthorized();
+    error UnauthorizedOrderManager();
+
+
+    /**
+     * @notice Modifier to allow only admin or the asset's OrderManager to call
+     */
+    modifier onlyAdminOrOrderManager() {
+        if (!hasRole(DEFAULT_ADMIN_ROLE, msg.sender)) {
+            // Get the AssetFactory from Registry
+            address assetFactory = INexaRegistry(registryContract).getAssetFactory();
+            
+            // Get the Asset address from SPV ID
+            bytes32 spvIdHash = keccak256(bytes(spvId));
+            address assetAddress = INexaAssetFactory(assetFactory).getAsset(spvIdHash);
+            
+            // Get the OrderManager for this asset
+            address orderManager = INexaAssetFactory(assetFactory).orderManagerOf(assetAddress);
+            
+            // Require caller is the OrderManager
+            if(msg.sender != orderManager) revert UnauthorizedOrderManager();
+        }
+        _;
+    }
 
     function initialize(string calldata _spvId, address _registry, address _admin, bytes32 _metaCID)
         external
@@ -42,7 +70,7 @@ contract NexaSPV is Initializable, AccessControlUpgradeable, UUPSUpgradeable, Pa
         emit SPVInitialized(_spvId, _registry);
     }
 
-    function addInvestor(address investor) external whenNotPaused onlyRole(DEFAULT_ADMIN_ROLE) {
+    function addInvestor(address investor) external whenNotPaused onlyAdminOrOrderManager {
         _investors.add(investor);
         emit InvestorAdded(investor);
     }
@@ -91,8 +119,8 @@ contract NexaSPV is Initializable, AccessControlUpgradeable, UUPSUpgradeable, Pa
     }
 
     function _authorizeUpgrade(address newImpl) internal override onlyRole(DEFAULT_ADMIN_ROLE) {
-        if (newImpl == address(0)) revert("Unauthorized");
-        emit Upgraded(newImpl);
+        if (newImpl == address(0)) revert Unauthorized();
+        // emit Upgraded(newImpl);
     }
 
     /* ───── Storage Gap ───── */

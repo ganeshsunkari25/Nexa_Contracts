@@ -169,6 +169,142 @@ contract DeployContracts is Test {
         vm.stopPrank();
     }
 
+    //Added this
+    function testPassCompleteOrderAddsInvestorToSPV() public {
+        vm.startPrank(admin);
+        
+        // Deploy SPV
+        address spvAddress = nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
+        
+        // Grant permissions
+        nexaAuthority.addAgent(address(nexaAssetFactory));
+        nexaAssetFactory.addRelayer(assetOwner);
+        nexaAssetFactory.addRelayer(admin);
+        
+        // Deploy Asset Suite
+        NexaAssetFactory.DeployAssetParams memory params = NexaAssetFactory.DeployAssetParams({
+            spvId: SPV_ID,
+            assetId: ASSET_ID,
+            name: ASSET_NAME,
+            symbol: ASSET_SYMBOL,
+            decimals: DECIMALS,
+            totalSupply: MAX_SUPPLY,
+            metaCID: ASSET_META_CID,
+            spv: spvAddress,
+            assetOwner: assetOwner,
+            lockUpDuration: lockUpDuration
+        });
+        
+        (address asset, address assetManager, address orderManager) = nexaAssetFactory.deployAsset(params);
+        
+
+        address investor1Identity = nexaAuthority.createUserIdentityInIdFactory(investor, "investor1_salt");
+        nexaAuthority.registerIdentityToIdentityRegistry(investor, 100); // 100 is country code
+        
+        // Create and register identity for investor2
+        address investor2 = makeAddr("investor2");
+        address investor2Identity = nexaAuthority.createUserIdentityInIdFactory(investor2, "investor2_salt");
+        nexaAuthority.registerIdentityToIdentityRegistry(investor2, 100);
+        
+        vm.stopPrank();
+        
+        // Initial state - SPV should have 0 investors
+        uint256 initialCount = NexaSPV(spvAddress).getInvestors().length;
+        assertEq(initialCount, 0, "Should start with 0 investors");
+        
+        // AssetOwner approves and creates order
+        vm.startPrank(assetOwner);
+        NexaAsset(asset).approve(assetManager, MAX_SUPPLY);
+        
+        uint256 orderAmount = 1000 * 10**18;
+        uint256 orderId1 = NexaOrderManager(orderManager).createOrder(investor, orderAmount);
+        vm.stopPrank();
+        
+        // Admin completes order - THIS should automatically add investor to SPV
+        vm.startPrank(admin);
+        NexaOrderManager(orderManager).completeOrder(orderId1);
+        vm.stopPrank();
+        
+        // Verify investor was added automatically
+        assertTrue(NexaSPV(spvAddress).isInvestor(investor));
+        assertEq(NexaSPV(spvAddress).getInvestors().length, initialCount + 1);
+        
+        // Create and complete second order
+        vm.startPrank(assetOwner);
+        uint256 orderId2 = NexaOrderManager(orderManager).createOrder(investor2, orderAmount);
+        vm.stopPrank();
+        
+        vm.startPrank(admin);
+        NexaOrderManager(orderManager).completeOrder(orderId2);
+        vm.stopPrank();
+        
+        // Verify second investor added
+        assertTrue(NexaSPV(spvAddress).isInvestor(investor2));
+        assertEq(NexaSPV(spvAddress).getInvestors().length, initialCount + 2);
+        
+        // Verify both received tokens
+        assertEq(NexaAsset(asset).balanceOf(investor), orderAmount);
+        assertEq(NexaAsset(asset).balanceOf(investor2), orderAmount);
+        
+    }
+
+    function testRevertUnauthorizedCannotAddInvestor() public {
+        vm.startPrank(admin);
+        
+        // Deploy SPV first
+        address spvAddress = nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
+        
+        // Grant permissions
+        nexaAuthority.addAgent(address(nexaAssetFactory));
+        nexaAssetFactory.addRelayer(assetOwner);
+        
+        // Deploy Asset Suite to get the orderManager
+        NexaAssetFactory.DeployAssetParams memory params = NexaAssetFactory.DeployAssetParams({
+            spvId: SPV_ID,
+            assetId: ASSET_ID,
+            name: ASSET_NAME,
+            symbol: ASSET_SYMBOL,
+            decimals: DECIMALS,
+            totalSupply: MAX_SUPPLY,
+            metaCID: ASSET_META_CID,
+            spv: spvAddress,
+            assetOwner: assetOwner,
+            lockUpDuration: lockUpDuration
+        });
+        
+        (address asset, , address orderManager) = nexaAssetFactory.deployAsset(params);
+        
+        vm.stopPrank();
+        
+        // Initial state
+        uint256 initialCount = NexaSPV(spvAddress).getInvestors().length;
+        assertEq(initialCount, 0, "Should start with 0 investors");
+        
+        address unauthorizedUser = makeAddr("unauthorized");
+        vm.prank(unauthorizedUser);
+        vm.expectRevert();
+        NexaSPV(spvAddress).addInvestor(investor);
+        
+        // Verify investor was NOT added
+        assertFalse(NexaSPV(spvAddress).isInvestor(investor), "Investor should NOT be added");
+        assertEq(NexaSPV(spvAddress).getInvestors().length, 0, "Count should remain 0");
+        
+        vm.prank(user);
+        vm.expectRevert();
+        NexaSPV(spvAddress).addInvestor(investor);
+        
+        // Verify count still 0
+        assertEq(NexaSPV(spvAddress).getInvestors().length, 0, "Count should still be 0");
+        
+        vm.prank(assetOwner);
+        vm.expectRevert();
+        NexaSPV(spvAddress).addInvestor(investor);
+        
+        // Verify count still 0
+        assertEq(NexaSPV(spvAddress).getInvestors().length, 0, "Count should still be 0");
+
+    }
+
     function testDeployedSpvInvestors() public {
         vm.startPrank(admin);
         address spv = nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
@@ -346,6 +482,18 @@ contract DeployContracts is Test {
 
         // Upgrade the SPV implementation
         address newImpl = address(new NexaSPV());
+        NexaSPV(spv).upgradeTo(newImpl);
+
+        vm.stopPrank();
+    }
+    function testDeploySPVUpgradewithNewimplatationFromZeroAddressRevert() public {
+        vm.startPrank(admin);
+        address spv = nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
+        console.log("SPV deployed at: ", spv);
+
+        // Upgrade the SPV implementation
+        address newImpl = address(0);
+        vm.expectRevert();
         NexaSPV(spv).upgradeTo(newImpl);
 
         vm.stopPrank();

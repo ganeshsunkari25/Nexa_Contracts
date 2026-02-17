@@ -55,8 +55,30 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
     event TransferTokensConsumed(address indexed user, uint256 indexed transferId, uint256 consumed, uint256 remaining);
 
     /*//////////////////////////////////////////////////////////////
+                                  EVENTS
+    //////////////////////////////////////////////////////////////*/
+
+    error ZeroAssetOwner();
+    error ZeroIdentityRegistry();
+    error ZeroCompliance();
+    error TotalSupplyLessthanZero();
+    error UnauthorizedCall();
+    error EmptyString();
+    error EmptySymbol();
+    error InvalidAddress();
+    error InvalidAmount();
+    error NoRecordsFound();
+    error NoUnlockedTransfersAvailble();
+    error InsufficientUnclockedBalance();
+    error ZeroTransferAmount();
+    error RecipientNotVerified();
+    error TransferNotCompliant();
+
+    /*//////////////////////////////////////////////////////////////
                                 INITIALIZER
     //////////////////////////////////////////////////////////////*/
+
+    
 
     function initialize(
         string memory _name,
@@ -70,9 +92,9 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
         address _assetFactoryAddress,
         uint256 _lockUpDuration
     ) external initializer {
-        require(_assetOwner != address(0), "Zero owner");
-        require(_identityRegistry != address(0), "Zero identity");
-        require(_compliance != address(0), "Zero compliance");
+        if(_assetOwner == address(0)) revert ZeroAssetOwner();
+        if(_identityRegistry == address(0)) revert ZeroIdentityRegistry();
+        if(_compliance == address(0)) revert ZeroCompliance();
 
         __UUPSUpgradeable_init();
         __ReentrancyGuard_init();
@@ -85,7 +107,7 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
         assetFactoryAddress = INexaAssetFactory(_assetFactoryAddress);
 
         // Pre-mint the entire supply to the asset owner.
-        require(_totalSupply > 0, "Invalid total supply");
+        if(_totalSupply <= 0) revert TotalSupplyLessthanZero();
 
         emit Initialized(assetId, assetOwner);
     }
@@ -100,7 +122,7 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
     //////////////////////////////////////////////////////////////*/
 
     function initialMint(address _to, uint256 _amount) external {
-        require(msg.sender == address(assetFactoryAddress), "UnAuthorised Call");
+        if(msg.sender != address(assetFactoryAddress)) revert UnauthorizedCall();
         _mint(_to, _amount);
     }
 
@@ -113,7 +135,7 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
      *  @dev See {IToken-setName}.
      */
     function setName(string calldata _name) external override onlyRole(DEFAULT_ADMIN_ROLE) {
-        require(keccak256(abi.encode(_name)) != keccak256(abi.encode("")), "invalid argument - empty string");
+        if(keccak256(abi.encode(_name)) == keccak256(abi.encode(""))) revert EmptyString();
         _tokenName = _name;
         emit UpdatedTokenInformation(_tokenName, _tokenSymbol, _tokenDecimals, _TOKEN_VERSION, _tokenOnchainID);
     }
@@ -122,7 +144,7 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
      *  @dev See {IToken-setSymbol}.
      */
     function setSymbol(string calldata _symbol) external override onlyRole(DEFAULT_ADMIN_ROLE) {
-        require(keccak256(abi.encode(_symbol)) != keccak256(abi.encode("")), "invalid argument - empty string");
+        if(keccak256(abi.encode(_symbol)) == keccak256(abi.encode(""))) revert EmptySymbol();
         _tokenSymbol = _symbol;
         emit UpdatedTokenInformation(_tokenName, _tokenSymbol, _tokenDecimals, _TOKEN_VERSION, _tokenOnchainID);
     }
@@ -230,11 +252,11 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
             return;
         }
 
-        require(_from != address(0), "ERC20: transfer from zero");
-        require(_to != address(0), "ERC20: transfer to zero");
-        require(_amount > 0, "Zero transfer");
-        require(_tokenIdentityRegistry.isVerified(_to), "Recipient not verified");
-        require(_tokenCompliance.canTransfer(_from, _to, _amount), "Transfer not compliant");
+        if(_from == address(0)) revert InvalidAddress();
+        if(_to == address(0)) revert InvalidAddress();
+        if(_amount <= 0) revert ZeroTransferAmount();
+        if(!_tokenIdentityRegistry.isVerified(_to)) revert RecipientNotVerified();
+        if(!_tokenCompliance.canTransfer(_from, _to, _amount)) revert TransferNotCompliant();
 
         if (_from != getAssetManager() && !_inForcedTransfer) {
             _validateAndConsume(_from, _amount);
@@ -284,7 +306,7 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
         uint256 transferId
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
         TransferData storage td = _userTransferData[investor][transferId];
-        require(td.investor != address(0), "Invalid transfer record");
+        if(td.investor == address(0)) revert InvalidAddress();
 
         td.amount = amount;
         td.transferTimestamp = timestamp;
@@ -310,7 +332,7 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
         )
     {
         TransferData storage td = _userTransferData[user_][transferId_];
-        require(td.investor != address(0), "Invalid transfer record");
+        if(td.investor == address(0)) revert InvalidAddress();
 
         return
             (td.amount, td.transferTimestamp, td.amountRemainingToSpend, td.fullyUsedTokens, td.investor, td.transferId);
@@ -318,11 +340,11 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
 
     /// @dev Called for non-owner sends to ensure user has enough unlocked tokens and consumes them FIFO.
     function _validateAndConsume(address user, uint256 amount) internal {
-        require(user != address(0), "Invalid user");
-        require(amount >= 1e18, "At least one token");
+        if(user == address(0)) revert InvalidAddress();
+        if(amount < 1e18) revert InvalidAmount();
 
         uint256[] storage ids = _userTransferIds[user];
-        require(ids.length > 0, "No transfer records");
+        if(ids.length <= 0) revert NoRecordsFound();
 
         uint256 remainingToConsume = amount;
         uint256 unlockedFound = 0;
@@ -360,8 +382,8 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
             }
         }
 
-        require(unlockedFound > 0, "No unlocked transfers available");
-        require(remainingToConsume == 0, "Insufficient unlocked balance");
+        if(unlockedFound <= 0) revert NoUnlockedTransfersAvailble();
+        if(remainingToConsume != 0) revert InsufficientUnclockedBalance();
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -369,7 +391,7 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
     //////////////////////////////////////////////////////////////*/
 
     function _authorizeUpgrade(address newImplementation) internal view override onlyRole(DEFAULT_ADMIN_ROLE) {
-        require(newImplementation != address(0), "SPV: invalid implementation");
+        if(newImplementation == address(0)) revert InvalidAddress();
     }
 
     uint256[48] private __gap;

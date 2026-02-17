@@ -36,6 +36,7 @@ contract DeployContracts is Test {
     address public userB = makeAddr("USER_B");
     address public userC = makeAddr("USER_C");
     address public userD = makeAddr("USER_D");
+    address[] public user99;
 
     address public investor = makeAddr("INVESTOR");
     address public relayer = makeAddr("RELAYER");
@@ -290,6 +291,128 @@ contract DeployContracts is Test {
         vm.stopPrank();
     }
 
+    //Added By Me
+    function testCannotInitializeProxyWithZeroAssetOwner() public {
+        vm.startPrank(admin);
+        
+        // Deploy a fresh implementation
+        NexaAsset freshImpl = new NexaAsset();
+        
+        // Prepare initialization data with ZERO asset owner
+        bytes memory initData = abi.encodeCall(
+            NexaAsset.initialize,
+            (
+                ASSET_NAME,
+                ASSET_SYMBOL,
+                DECIMALS,
+                TOTAL_SUPPLY,
+                nexaAuthority.getIdentityRegistry(),
+                address(new ModularCompliance()),
+                address(0), //  Zero asset owner
+                ASSET_META_CID,
+                address(nexaAssetFactory),
+                lockUpDuration
+            )
+        );
+        
+        // Deploy proxy - should revert during initialization
+        vm.expectRevert();
+        new ERC1967Proxy(address(freshImpl), initData);
+        
+        vm.stopPrank();
+    }
+
+    function testCannotInitializeProxyWithZeroIdentityRegistry() public {
+        vm.startPrank(admin);
+        
+        // Deploy a fresh implementation
+        NexaAsset freshImpl = new NexaAsset();
+        
+        // Prepare initialization data with ZERO identity registry
+        bytes memory initData = abi.encodeCall(
+            NexaAsset.initialize,
+            (
+                ASSET_NAME,
+                ASSET_SYMBOL,
+                DECIMALS,
+                TOTAL_SUPPLY,
+                address(0), //  Zero identity registry
+                address(new ModularCompliance()),
+                assetOwner,
+                ASSET_META_CID,
+                address(nexaAssetFactory),
+                lockUpDuration
+            )
+        );
+        
+        // Deploy proxy - should revert during initialization
+        vm.expectRevert();
+        new ERC1967Proxy(address(freshImpl), initData);
+        
+        vm.stopPrank();
+    }
+
+    function testCannotInitializeProxyWithZeroCompliance() public {
+        vm.startPrank(admin);
+        
+        // Deploy a fresh implementation
+        NexaAsset freshImpl = new NexaAsset();
+        
+        // Prepare initialization data with ZERO compliance
+        bytes memory initData = abi.encodeCall(
+            NexaAsset.initialize,
+            (
+                ASSET_NAME,
+                ASSET_SYMBOL,
+                DECIMALS,
+                TOTAL_SUPPLY,
+                nexaAuthority.getIdentityRegistry(),
+                address(0), //  Zero compliance
+                assetOwner,
+                ASSET_META_CID,
+                address(nexaAssetFactory),
+                lockUpDuration
+            )
+        );
+        
+        // Deploy proxy - should revert during initialization
+        vm.expectRevert();
+        new ERC1967Proxy(address(freshImpl), initData);
+        
+        vm.stopPrank();
+    }
+
+    function testCannotInitializeProxyWithZeroTotalSupply() public {
+        vm.startPrank(admin);
+        
+        // Deploy a fresh implementation
+        NexaAsset freshImpl = new NexaAsset();
+        
+        // Prepare initialization data with ZERO total supply
+        bytes memory initData = abi.encodeCall(
+            NexaAsset.initialize,
+            (
+                ASSET_NAME,
+                ASSET_SYMBOL,
+                DECIMALS,
+                0, //  Zero total supply
+                nexaAuthority.getIdentityRegistry(),
+                address(new ModularCompliance()),
+                assetOwner,
+                ASSET_META_CID,
+                address(nexaAssetFactory),
+                lockUpDuration
+            )
+        );
+        
+        // Deploy proxy - should revert during initialization
+        vm.expectRevert();
+        new ERC1967Proxy(address(freshImpl), initData);
+        
+        vm.stopPrank();
+    }
+
+
     function testInitialMintOnlyAssetFactory() public {
         vm.startPrank(admin);
         address spv = nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
@@ -315,6 +438,33 @@ contract DeployContracts is Test {
         NexaAsset(assetAddr).initialMint(assetManagerAddr, 100e18);
         assertEq(NexaAsset(assetAddr).balanceOf(assetManagerAddr), 100e18 + TOTAL_SUPPLY);
 
+        vm.stopPrank();
+    }
+     
+    function testRevertInitialMintIfCalledByNonAssetFactory() public {
+        vm.startPrank(admin);
+        address spv = nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
+
+        NexaAssetFactory.DeployAssetParams memory params = NexaAssetFactory.DeployAssetParams({
+            spvId: SPV_ID,
+            assetId: ASSET_ID,
+            name: ASSET_NAME,
+            symbol: ASSET_SYMBOL,
+            decimals: DECIMALS,
+            totalSupply: TOTAL_SUPPLY,
+            metaCID: ASSET_META_CID,
+            spv: address(spv),
+            assetOwner: assetOwner,
+            lockUpDuration: lockUpDuration
+        });
+
+        (address assetAddr,,) = nexaAssetFactory.deployAsset(params);
+
+        vm.stopPrank();
+
+        vm.startPrank(userA);
+        vm.expectRevert();
+        NexaAsset(assetAddr).initialMint(userA, 100e18);
         vm.stopPrank();
     }
 
@@ -458,6 +608,38 @@ contract DeployContracts is Test {
 
         vm.stopPrank();
     }
+    //Added this
+    function testUserCannottransferFromWithoutSufficentBalance() public {
+        ///User Makes partial transfers to different user after lockup period
+        (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+        vm.startPrank(relayer);
+        uint256 userCreatedOrderAmount = 1e20; //100 tokens
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA,userCreatedOrderAmount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).balanceOf(userA), userCreatedOrderAmount);
+        assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userCreatedOrderAmount);
+        vm.startPrank(userA);
+        //userA approves userB to spend tokens after lockup duration
+        vm.warp(block.timestamp + lockUpDuration);
+        INexaAsset(asset).approve(userB, userCreatedOrderAmount / 2);
+
+        //userB transfer tokens from userA to userC
+        vm.startPrank(userB);
+        INexaAsset(asset).transferFrom(userA, userC, userCreatedOrderAmount / 2);
+        assertEq(INexaAsset(asset).balanceOf(userA), userCreatedOrderAmount - userCreatedOrderAmount / 2);
+        assertEq(INexaAsset(asset).balanceOf(userC), userCreatedOrderAmount / 2);
+
+        //userB tries to transfer remaining tokens from userA to userC but should revert due to insufficient allowance
+        vm.expectRevert();
+        INexaAsset(asset).transferFrom(userA, userC, userCreatedOrderAmount / 2);
+
+        vm.stopPrank();
+    }
 
     ///test fullyUsedTokens should be true when user transfers all tokens
     function testUserFullyUsedTokensIsFalse() public {
@@ -486,6 +668,7 @@ contract DeployContracts is Test {
         assertEq(INexaAsset(asset).balanceOf(userA), userCreatedOrderAmount - userCreatedOrderAmount);
         assertEq(INexaAsset(asset).balanceOf(userC), userCreatedOrderAmount / 2);
 
+
         (
             uint256 amount,
             uint256 purchaseTimestamp,
@@ -509,6 +692,17 @@ contract DeployContracts is Test {
 
         vm.stopPrank();
     }
+    //Added this
+    function testgetUserTransferDatarevertswhenInvestorIsZero() public {
+        (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+        address userA = address(0xA1);
+        uint256 transferId = 1;
+
+
+        vm.expectRevert();
+        INexaAsset(asset).getUserTransferData(userA, transferId);
+    }
+
 
     //test user cannot transfer the locked tokens
     function testUserCannotTransferTheLockedTokens() public {
@@ -544,7 +738,7 @@ contract DeployContracts is Test {
         vm.startPrank(userA);
         //now after lockup period, user wants to send tokens (first order amount and second order amount) to userB
         vm.warp(block.timestamp + 9 days);
-        vm.expectRevert("Insufficient unlocked balance");
+        vm.expectRevert();
         INexaAsset(asset).transfer(userB, userFirstCreatedOrderAmount + userSecondCreatedOrderAmount);
 
         vm.stopPrank();
@@ -916,10 +1110,20 @@ contract DeployContracts is Test {
         assertEq(INexaAsset(asset).getLockUpDuration(), 9 days);
 
         //setName
+        vm.expectRevert();
+        INexaAsset(asset).setName("");
+        
+
         INexaAsset(asset).setName("New Name");
         assertEq(INexaAsset(asset).name(), "New Name");
 
         //setSymbol
+        vm.expectRevert();
+        INexaAsset(asset).setSymbol("");
+        
+
+
+
         INexaAsset(asset).setSymbol("New Symbol");
         assertEq(INexaAsset(asset).symbol(), "New Symbol");
 
@@ -940,6 +1144,10 @@ contract DeployContracts is Test {
         assertEq(INexaAsset(asset).getMetaCID(), "New Metadata");
 
         //forceUnlock
+        vm.expectRevert();
+        INexaAsset(asset)
+            .forceUnlock(userFirstCreatedOrderAmount, 11 days, userFirstCreatedOrderAmount, false, address(0), 1);
+
         INexaAsset(asset)
             .forceUnlock(userFirstCreatedOrderAmount, 11 days, userFirstCreatedOrderAmount, false, userA, 1);
         assertEq(INexaAsset(asset).getUserTransferIds(userA)[0], 1);
@@ -1008,6 +1216,7 @@ contract DeployContracts is Test {
         INexaAsset(asset).updateMetaCID("New Metadata");
 
         //forceUnlock
+        //Added this
         vm.expectRevert();
 
         INexaAsset(asset)
@@ -1047,6 +1256,29 @@ contract DeployContracts is Test {
         vm.stopPrank();
     }
 
+    // function testMintRevertInvalidIdentityCompilanceNotFollowed() public {
+    //     (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+    //     console.log("asset ", asset);
+
+    //     vm.startPrank(relayer);
+    //     uint256 userFirstCreatedOrderAmount = 1e20; //100 tokens
+    //     (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, userFirstCreatedOrderAmount);
+    //     vm.stopPrank();
+    //     vm.startPrank(relayer);
+    //     INexaOrderManager(orderMngr).completeOrder(orderId);
+    //     vm.stopPrank();
+
+    //     assertEq(INexaAsset(asset).balanceOf(userA), userFirstCreatedOrderAmount);
+    //     assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
+
+    //     vm.startPrank(assetOwner);
+    //     //set compliance to address that is not following identity registry
+    //     INexaAsset(asset).setCompliance(address(1));
+    //     vm.expectRevert();
+    //     INexaAsset(asset).mint(userA, 1e20);
+    //     vm.stopPrank();
+    // }
+ 
     //test burning functionality
     function testBurningFunctionality() public {
         (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
@@ -1480,6 +1712,52 @@ contract DeployContracts is Test {
         assertEq(INexaAsset(asset).balanceOf(userB), userFirstCreatedOrderAmount);
     }
 
+    function testbatchFreezeAndUnfreezeRevertInvalidLength() public {
+        (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+
+        vm.startPrank(relayer);
+        uint256 userFirstCreatedOrderAmount = 1e20; //100 tokens
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA,userFirstCreatedOrderAmount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).balanceOf(userA), userFirstCreatedOrderAmount);
+        assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
+
+        vm.startPrank(relayer);
+        uint256 userSecondCreatedOrderAmount = 1e20; //100 tokens
+        (uint256 orderId2) = INexaOrderManager(orderMngr).createOrder(userB,userSecondCreatedOrderAmount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId2);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).balanceOf(userB), userSecondCreatedOrderAmount);
+        assertEq(
+            INexaAsset(asset).balanceOf(assetManager),
+            TOTAL_SUPPLY - userFirstCreatedOrderAmount - userSecondCreatedOrderAmount
+        );
+
+        vm.warp(block.timestamp + lockUpDuration);
+
+        address[] memory userAddresses = new address[](2);
+        userAddresses[0] = userA;
+        userAddresses[1] = userB;
+
+        uint256[] memory amounts = new uint256[](3);
+        amounts[0] = userFirstCreatedOrderAmount;
+        amounts[1] = userFirstCreatedOrderAmount;
+        amounts[2] = userFirstCreatedOrderAmount;
+
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).batchFreezePartialTokens(userAddresses, amounts);
+        vm.stopPrank();
+    }
+
     //test batch set addresses frozen
 
     function testSetAddressesFrozen() public {
@@ -1515,6 +1793,39 @@ contract DeployContracts is Test {
         assertEq(INexaAsset(asset).isFrozen(userB), true);
     }
 
+    //added this
+    function testBatchSetAddressesFrozenRevertInvalidLength() public {
+        (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+
+        vm.startPrank(relayer);
+        uint256 userFirstCreatedOrderAmount = 1e20; //100 tokens
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA,userFirstCreatedOrderAmount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).balanceOf(userA), userFirstCreatedOrderAmount);
+        assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
+
+        vm.warp(block.timestamp + lockUpDuration);
+
+        address[] memory userAddresses = new address[](2);
+        userAddresses[0] = userA;
+        userAddresses[1] = userB;
+
+        bool[] memory freeze = new bool[](3);
+        freeze[0] = true;
+        freeze[1] = true;
+        freeze[2] = true;
+
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).batchSetAddressFrozen(userAddresses, freeze);
+        vm.stopPrank();
+    }
+
     //test batch mint
     function testBatchMint() public {
         (address asset,,) = _deploySPVAndAsset();
@@ -1529,6 +1840,26 @@ contract DeployContracts is Test {
         amounts[1] = 1e20;
 
         vm.startPrank(assetOwner);
+        INexaAsset(asset).batchMint(addresses, amounts);
+        vm.stopPrank();
+    }
+
+    //Added this
+    function testBatchMintRevertsInvalidLength() public {
+        (address asset,,) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+
+        address[] memory addresses = new address[](2);
+        addresses[0] = userA;
+        addresses[1] = userB;
+
+        uint256[] memory amounts = new uint256[](3);
+        amounts[0] = 1e20;
+        amounts[1] = 1e20;
+        amounts[2] = 1e20;
+
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
         INexaAsset(asset).batchMint(addresses, amounts);
         vm.stopPrank();
     }
@@ -1578,6 +1909,37 @@ contract DeployContracts is Test {
         assertEq(INexaAsset(asset).balanceOf(userA), 0);
         assertEq(INexaAsset(asset).balanceOf(userB), 0);
         assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - 2e20);
+    }
+
+    //Added this
+    function testBatchBurnRevertInvalidLength() public {
+        (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+
+        vm.startPrank(relayer);
+        uint256 userFirstCreatedOrderAmount = 1e20; //100 tokens
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA,userFirstCreatedOrderAmount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).balanceOf(userA), userFirstCreatedOrderAmount);
+        assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
+
+        address[] memory addresses = new address[](2);
+        addresses[0] = userA;
+        addresses[1] = userB;
+
+        uint256[] memory amounts = new uint256[](3);
+        amounts[0] = 1e20;
+        amounts[1] = 1e20;
+        amounts[2] = 1e20;
+
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).batchBurn(addresses, amounts);
+        vm.stopPrank();
     }
 
     // test increase allowance
@@ -1675,6 +2037,37 @@ contract DeployContracts is Test {
         assertEq(INexaAsset(asset).balanceOf(userC), userFirstCreatedOrderAmount / 2);
         vm.stopPrank();
     }
+    //Added this
+    function testBatchTransferReverts() public {
+        (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+
+        vm.startPrank(relayer);
+        uint256 userFirstCreatedOrderAmount = 1e20; //100 tokens
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, userFirstCreatedOrderAmount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).balanceOf(userA), userFirstCreatedOrderAmount);
+        assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
+
+        vm.warp(block.timestamp + lockUpDuration);
+
+        address[] memory userAddresses = new address[](2);
+        userAddresses[0] = userB;
+        userAddresses[1] = userC;
+
+        uint256[] memory amounts = new uint256[](2);
+        amounts[0] = userFirstCreatedOrderAmount / 2;
+        amounts[1] = userFirstCreatedOrderAmount; //more than balance
+
+        vm.startPrank(userA);
+        vm.expectRevert();
+        INexaAsset(asset).batchTransfer(userAddresses, amounts);
+        vm.stopPrank();
+    }
 
     //forced transfer
     function testForcedTransfer() public {
@@ -1705,6 +2098,7 @@ contract DeployContracts is Test {
     //batch forced transfer
 
     function testBatchForcedTransfer() public {
+
         (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
         console.log("asset ", asset);
 
@@ -1744,14 +2138,56 @@ contract DeployContracts is Test {
         amounts[0] = userFirstCreatedOrderAmount - 10e18; //90e18
         amounts[1] = userFirstCreatedOrderAmount - 10e18; //90e18
 
+        address;
         vm.startPrank(assetOwner);
         INexaAsset(asset).freezePartialTokens(userA, userFirstCreatedOrderAmount / 2);
         INexaAsset(asset).freezePartialTokens(userB, userFirstCreatedOrderAmount / 2);
+    
+        //Revert Cases
+        vm.expectRevert();
+        INexaAsset(asset).batchForcedTransfer(user99, userToAddresses, amounts);
+
+        vm.expectRevert();
+        INexaAsset(asset).batchForcedTransfer(userFromAddresses, user99, amounts);
+
+        //Passing case
         INexaAsset(asset).batchForcedTransfer(userFromAddresses, userToAddresses, amounts);
         assertEq(INexaAsset(asset).balanceOf(userC), 90e18);
         assertEq(INexaAsset(asset).balanceOf(userD), 90e18);
         assertEq(INexaAsset(asset).getFrozenTokens(userA), 10e18);
         assertEq(INexaAsset(asset).getFrozenTokens(userB), 10e18);
+        vm.stopPrank();
+    }
+    //added this
+    function testBatchTransferRevertsInvlaidLengths() public {
+        (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+
+        vm.startPrank(relayer);
+        uint256 userFirstCreatedOrderAmount = 1e20; //100 tokens
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, userFirstCreatedOrderAmount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).balanceOf(userA), userFirstCreatedOrderAmount);
+        assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
+
+        vm.warp(block.timestamp + lockUpDuration);
+
+        address[] memory userAddresses = new address[](2);
+        userAddresses[0] = userB;
+        userAddresses[1] = userC;
+
+        uint256[] memory amounts = new uint256[](3);
+        amounts[0] = userFirstCreatedOrderAmount / 2;
+        amounts[1] = userFirstCreatedOrderAmount / 2;
+        amounts[2] = userFirstCreatedOrderAmount / 2;
+
+        vm.startPrank(userA);
+        vm.expectRevert();
+        INexaAsset(asset).batchTransfer(userAddresses, amounts);
         vm.stopPrank();
     }
 
@@ -1764,7 +2200,19 @@ contract DeployContracts is Test {
         vm.stopPrank();
     }
 
+    //Added this
+    function testRevertDepledAsset() public {
+        (address asset,,) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+        vm.startPrank(assetOwner);
+        address newImpl = address(0);
+        vm.expectRevert();
+        NexaAsset(asset).upgradeTo(newImpl);
+        vm.stopPrank();
+    }
+
     function testRecoveryAddress() public {
+        address user99 =address(0);
         (address asset, address assetManagerAddr, address orderMngr) = _deploySPVAndAsset();
 
         // Step 1: Give userA some tokens
@@ -1788,6 +2236,12 @@ contract DeployContracts is Test {
         vm.startPrank(admin);
         nexaAuthority.addKeyToIdentity(userA, newWalletKey, 1, 1); // purpose=1 (management), type=1 (ECDSA)
         vm.stopPrank();
+
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).recoveryAddress(user99, newWallet, userAOnchainId);
+        vm.stopPrank();
+
 
         // Step 4: Perform recovery
         vm.startPrank(assetOwner);
