@@ -50,6 +50,9 @@ contract NexaAssetManager is
     /// @notice Emitted when tokens are transferred through this manager
     event TokensTransferred(address indexed from, address indexed to, uint256 amount);
 
+    error ZeroAddress();
+    error ZeroAmount();
+
     /// @notice Sets initial config for asset management
     /// @param admin_ Address granted roles and upgrade rights
     /// @param spvContract_ SPV contract address
@@ -93,10 +96,10 @@ contract NexaAssetManager is
     }
 
     modifier onlyOrderManagerAndAssetOwner() {
-        require(
-            msg.sender == _s().assetOwner || msg.sender == factory.orderManagerOf(_s().assetToken),
-            "Only asset owner or order manager can call"
-        );
+        if(
+            msg.sender != _s().assetOwner && msg.sender != factory.orderManagerOf(_s().assetToken)
+        )
+        revert("Only asset owner or order manager can call");
         _;
     }
 
@@ -111,7 +114,7 @@ contract NexaAssetManager is
     {
         NexaValidation.validateAddress(to_, "to");
         NexaValidation.validateAmount(amount_, "amount");
-        require(amount_ > 0, "Manager: amount zero");
+        // if(amount_ <= 0) revert ZeroAmount();
 
         INexaAsset token = INexaAsset(_s().assetToken);
 
@@ -132,8 +135,8 @@ contract NexaAssetManager is
     /// @notice Authorization hook for UUPS upgradeability; restricts upgrade to admin only and ensures implementation is a contract
     /// @param newImpl_ Address of proposed new implementation
     function _authorizeUpgrade(address newImpl_) internal override onlyRole(DEFAULT_ADMIN_ROLE) {
-        require(newImpl_ != address(0), "Cannot be Zero");
-        emit Upgraded(newImpl_);
+        if(newImpl_ == address(0)) revert ZeroAddress();
+        // emit Upgraded(newImpl_);
     }
 
     /// @notice Address of SPV that owns this manager contract

@@ -113,8 +113,12 @@ contract NexaAsset is Initializable, UUPSUpgradeable, ReentrancyGuardUpgradeable
     }
 
     modifier onlyAssetFactoryAndAdmin() {
-        require(msg.sender == address(assetFactoryAddress) || hasRole(DEFAULT_ADMIN_ROLE, msg.sender), "Unauthorized");
+        _onlyAssetFactoryAndAdmin();
         _;
+    }
+
+    function _onlyAssetFactoryAndAdmin() internal  {
+        if(msg.sender != address(assetFactoryAddress) && !hasRole(DEFAULT_ADMIN_ROLE, msg.sender)) revert UnauthorizedCall();
     }
 
     /*//////////////////////////////////////////////////////////////

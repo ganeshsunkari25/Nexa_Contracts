@@ -32,6 +32,7 @@ contract NexaSPVFactory is
     error EmptyString();
     error AlreadyExists();
     error DeployFail();
+    error ZeroAddress();
 
     function initialize(address _registry, address _spv, address _admin) external initializer {
         __AccessControl_init();
@@ -47,9 +48,9 @@ contract NexaSPVFactory is
     }
 
     modifier onlyDefaultAdminOrSPVAgents() {
-        require(
-            hasRole(DEFAULT_ADMIN_ROLE, msg.sender) || registry.isSPVCreationAgent(msg.sender), "Unauthorized caller"
-        );
+        if(
+            !hasRole(DEFAULT_ADMIN_ROLE, msg.sender) && !registry.isSPVCreationAgent(msg.sender)
+        ) revert("Unauthorized caller");
         _;
     }
 
@@ -98,7 +99,7 @@ contract NexaSPVFactory is
     }
 
     function _authorizeUpgrade(address newImpl) internal override onlyRole(DEFAULT_ADMIN_ROLE) {
-        require(newImpl != address(0), "Cannot be Zero");
+        if(newImpl == address(0)) revert ZeroAddress();
         emit Upgraded(newImpl);
     }
 

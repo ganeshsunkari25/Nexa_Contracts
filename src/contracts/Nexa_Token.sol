@@ -33,6 +33,9 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
     error InvalidRecipient();
     error InvalidIdentity();
     error CompilanceNotFollowed();
+    error InvalidDecimals();
+    error AmountExceedsBalance();
+    error AmountExceedsFrozenTokens();
 
     /*//////////////////////////////////////////////////////////////
                                 INITIALIZER
@@ -48,13 +51,13 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         uint256 _totalSupply,
         address _assetOwner
     ) public onlyInitializing {
-        require(_identityRegistry != address(0) && _compliance != address(0), "invalid argument - zero address");
+        if(_identityRegistry == address(0) || _compliance == address(0)) revert ZeroAddress();
         require(
             keccak256(abi.encode(_name)) != keccak256(abi.encode(""))
                 && keccak256(abi.encode(_symbol)) != keccak256(abi.encode("")),
             "invalid argument - empty string"
         );
-        require(_decimals <= 18, "decimals between 0 and 18");
+        if(_decimals > 18) revert InvalidDecimals();
 
         __AccessControl_init();
 
@@ -338,6 +341,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
         return true;
     }
 
+    //Need To Write Test Cases
     function mint(address _to, uint256 _amount) public override onlyRole(DEFAULT_ADMIN_ROLE) {
         if(!_tokenIdentityRegistry.isVerified(_to)) revert InvalidIdentity();
         if(!_tokenCompliance.canTransfer(address(0), _to, _amount)) revert CompilanceNotFollowed();
@@ -347,7 +351,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
     }
 
     function burn(address _userAddress, uint256 _amount) public override onlyRole(DEFAULT_ADMIN_ROLE) {
-        require(balanceOf(_userAddress) >= _amount, "cannot burn more than balance");
+        if(balanceOf(_userAddress) < _amount) revert InsufficientBalance();
 
         uint256 freeBalance = balanceOf(_userAddress) - _frozenTokens[_userAddress];
         if (_amount > freeBalance) {
@@ -367,14 +371,14 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
 
     function freezePartialTokens(address _userAddress, uint256 _amount) public override onlyRole(DEFAULT_ADMIN_ROLE) {
         uint256 balance = balanceOf(_userAddress);
-        require(balance >= _frozenTokens[_userAddress] + _amount, "Amount exceeds available balance");
+        if(balance < _frozenTokens[_userAddress] + _amount) revert AmountExceedsBalance();
 
         _frozenTokens[_userAddress] = _frozenTokens[_userAddress] + _amount;
         emit TokensFrozen(_userAddress, _amount);
     }
 
     function unfreezePartialTokens(address _userAddress, uint256 _amount) public override onlyRole(DEFAULT_ADMIN_ROLE) {
-        require(_frozenTokens[_userAddress] >= _amount, "Amount exceeds frozen tokens");
+        if(_frozenTokens[_userAddress] < _amount) revert AmountExceedsFrozenTokens();
 
         _frozenTokens[_userAddress] = _frozenTokens[_userAddress] - _amount;
         emit TokensUnfrozen(_userAddress, _amount);
@@ -423,7 +427,7 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
     }
 
     function _mint(address _userAddress, uint256 _amount) internal virtual {
-        require(_userAddress != address(0), "ERC20: mint to zero address");
+        if(_userAddress == address(0)) revert ZeroAddress();
 
         _beforeTokenTransfer(address(0), _userAddress, _amount);
 
@@ -434,9 +438,9 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
     }
 
     function _burn(address _userAddress, uint256 _amount) internal virtual {
-        require(_userAddress != address(0), "ERC20: burn from zero address");
+        if(_userAddress == address(0)) revert ZeroAddress();
         uint256 balance = _balances[_userAddress];
-        require(balance >= _amount, "ERC20: burn amount exceeds balance");
+        if(balance < _amount) revert TransferAmountExceedsBalance();
 
         _beforeTokenTransfer(_userAddress, address(0), _amount);
 
@@ -447,8 +451,8 @@ abstract contract NexaToken is IToken, TokenStorage, AccessControlUpgradeable {
     }
 
     function _approve(address _owner, address _spender, uint256 _amount) internal virtual {
-        require(_owner != address(0), "ERC20: approve from zero address");
-        require(_spender != address(0), "ERC20: approve to zero address");
+        if(_owner == address(0)) revert ZeroAddress();
+        if(_spender == address(0)) revert ZeroAddress();
 
         _allowances[_owner][_spender] = _amount;
         emit Approval(_owner, _spender, _amount);

@@ -254,26 +254,6 @@ contract DeployContracts is Test {
         // Deploy SPV first
         address spvAddress = nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
         
-        // Grant permissions
-        nexaAuthority.addAgent(address(nexaAssetFactory));
-        nexaAssetFactory.addRelayer(assetOwner);
-        
-        // Deploy Asset Suite to get the orderManager
-        NexaAssetFactory.DeployAssetParams memory params = NexaAssetFactory.DeployAssetParams({
-            spvId: SPV_ID,
-            assetId: ASSET_ID,
-            name: ASSET_NAME,
-            symbol: ASSET_SYMBOL,
-            decimals: DECIMALS,
-            totalSupply: MAX_SUPPLY,
-            metaCID: ASSET_META_CID,
-            spv: spvAddress,
-            assetOwner: assetOwner,
-            lockUpDuration: lockUpDuration
-        });
-        
-        (address asset, , address orderManager) = nexaAssetFactory.deployAsset(params);
-        
         vm.stopPrank();
         
         // Initial state
@@ -336,6 +316,41 @@ contract DeployContracts is Test {
 
         //unpause deployed spv
         NexaSPV(spv).unpause();
+
+        vm.stopPrank();
+    }
+
+    function testDeploySPVExistingSPVRevert() public {
+        vm.startPrank(admin);
+        address spv = nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
+        console.log("SPV deployed at: ", spv);
+
+        //try to deploy with same spv id
+        vm.expectRevert();
+        nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
+
+        vm.stopPrank();
+    }
+
+    function testDeployRevertIDandName() public {
+        vm.startPrank(admin);
+        //try to deploy with empty spv id
+        vm.expectRevert();
+        nexaSPVFactory.deploySPV("", SPV_NAME, SPV_META_CID);
+
+        //try to deploy with spv id length greater than max
+        string memory longId = new string(300);
+        vm.expectRevert();
+        nexaSPVFactory.deploySPV(longId, SPV_NAME, SPV_META_CID);
+
+        //try to deploy with empty spv name
+        vm.expectRevert();
+        nexaSPVFactory.deploySPV(SPV_ID, "", SPV_META_CID);
+
+        //try to deploy with spv name length greater than max
+        string memory longName = new string(300);
+        vm.expectRevert();
+        nexaSPVFactory.deploySPV(SPV_ID, longName, SPV_META_CID);
 
         vm.stopPrank();
     }
@@ -486,6 +501,7 @@ contract DeployContracts is Test {
 
         vm.stopPrank();
     }
+    
     function testDeploySPVUpgradewithNewimplatationFromZeroAddressRevert() public {
         vm.startPrank(admin);
         address spv = nexaSPVFactory.deploySPV(SPV_ID, SPV_NAME, SPV_META_CID);
@@ -512,6 +528,24 @@ contract DeployContracts is Test {
 
         NexaSPVFactory newImpl = new NexaSPVFactory();
         factoryProxy.upgradeTo(address(newImpl));
+
+        vm.stopPrank();
+    }
+
+    function testUpgradeSPVFactoryRevertZeroAddress() public {
+        vm.startPrank(admin);
+
+        NexaSPVFactory oldImpl = new NexaSPVFactory();
+        ERC1967Proxy proxy = new ERC1967Proxy(
+            address(oldImpl),
+            abi.encodeCall(NexaSPVFactory.initialize, (address(registry), address(nexaSPV), admin))
+        );
+
+        NexaSPVFactory factoryProxy = NexaSPVFactory(address(proxy));
+
+        address newImpl = address(0);
+        vm.expectRevert();
+        factoryProxy.upgradeTo(newImpl);
 
         vm.stopPrank();
     }
@@ -554,6 +588,13 @@ contract DeployContracts is Test {
         vm.stopPrank();
     }
 
+    function testSetImplRevertBadType() public {
+        vm.startPrank(admin);
+        vm.expectRevert();
+        nexaSPVFactory.setImpl("bad_type", address(0x11));
+        vm.stopPrank();
+    }
+
     function testUpdateRegistry() public {
         vm.startPrank(admin);
         nexaSPVFactory.updateRegistry(address(new NexaRegistry()));
@@ -577,4 +618,6 @@ contract DeployContracts is Test {
         nexaSPVFactory.unpause();
         vm.stopPrank();
     }
+
+    
 }

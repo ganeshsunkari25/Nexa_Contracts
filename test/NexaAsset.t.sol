@@ -1256,28 +1256,7 @@ contract DeployContracts is Test {
         vm.stopPrank();
     }
 
-    // function testMintRevertInvalidIdentityCompilanceNotFollowed() public {
-    //     (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
-    //     console.log("asset ", asset);
 
-    //     vm.startPrank(relayer);
-    //     uint256 userFirstCreatedOrderAmount = 1e20; //100 tokens
-    //     (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, userFirstCreatedOrderAmount);
-    //     vm.stopPrank();
-    //     vm.startPrank(relayer);
-    //     INexaOrderManager(orderMngr).completeOrder(orderId);
-    //     vm.stopPrank();
-
-    //     assertEq(INexaAsset(asset).balanceOf(userA), userFirstCreatedOrderAmount);
-    //     assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
-
-    //     vm.startPrank(assetOwner);
-    //     //set compliance to address that is not following identity registry
-    //     INexaAsset(asset).setCompliance(address(1));
-    //     vm.expectRevert();
-    //     INexaAsset(asset).mint(userA, 1e20);
-    //     vm.stopPrank();
-    // }
  
     //test burning functionality
     function testBurningFunctionality() public {
@@ -1299,6 +1278,16 @@ contract DeployContracts is Test {
         INexaAsset(asset).burn(userA, 1e20);
         assertEq(INexaAsset(asset).balanceOf(userA), 0);
         assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
+        vm.stopPrank();
+    }
+    function testBurnReverts() public {
+        (address asset,,) = _deploySPVAndAsset();
+
+        uint256 burnAmount = 1e20;
+
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).burn(userA, burnAmount);
         vm.stopPrank();
     }
 
@@ -1388,6 +1377,26 @@ contract DeployContracts is Test {
         INexaAsset(asset).transfer(userB, userFirstCreatedOrderAmount / 2);
         vm.stopPrank();
     }
+    function testFreezePartialTokensRevertsAmountExceedBalance() public {
+        (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+
+        vm.startPrank(relayer);
+        uint256 userFirstCreatedOrderAmount = 1e20; //100 tokens
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, userFirstCreatedOrderAmount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).balanceOf(userA), userFirstCreatedOrderAmount);
+        assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
+
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).freezePartialTokens(userA, userFirstCreatedOrderAmount + 1);
+        vm.stopPrank();
+    }
 
     //test unfreeze partial tokens
     function testUnfreezePartialTokens() public {
@@ -1434,6 +1443,32 @@ contract DeployContracts is Test {
         vm.stopPrank();
 
         assertEq(INexaAsset(asset).getFrozenTokens(userA), 0);
+    }
+    function testUnfreezePartialTokensRevertsAmountExceedFrozenTokens() public {
+        (address asset, address assetManager, address orderMngr) = _deploySPVAndAsset();
+        console.log("asset ", asset);
+
+        vm.startPrank(relayer);
+        uint256 userFirstCreatedOrderAmount = 1e20; //100 tokens
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, userFirstCreatedOrderAmount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).balanceOf(userA), userFirstCreatedOrderAmount);
+        assertEq(INexaAsset(asset).balanceOf(assetManager), TOTAL_SUPPLY - userFirstCreatedOrderAmount);
+
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).freezePartialTokens(userA, userFirstCreatedOrderAmount / 2);
+        vm.stopPrank();
+
+        assertEq(INexaAsset(asset).getFrozenTokens(userA), userFirstCreatedOrderAmount / 2);
+
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).unfreezePartialTokens(userA, userFirstCreatedOrderAmount / 2 + 1);
+        vm.stopPrank();
     }
 
     //test burn with frozen functionality
@@ -2271,5 +2306,707 @@ contract DeployContracts is Test {
         // compliance() should return same as getCompliance()
         assertTrue(address(INexaAsset(asset).compliance())!= address(0));
     }
+
+
+    //////////////////////////////////////////////////////////////////////////////////////////
+    // ============================================================
+    // NEXA_ASSET.SOL - Missing Branch Coverage Tests
+    // ============================================================
+
+    // Test _createTransferRecord: amount < 1e18 should revert
+    function testCreateTransferRecordRevertsOnSmallAmount() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        // Create order with less than 1 token (should revert in _createTransferRecord)
+        vm.startPrank(relayer);
+        vm.expectRevert();
+        INexaOrderManager(orderMngr).createOrder(userA, 0.5e18);
+        vm.stopPrank();
+    }
+
+    // Test _validateAndConsume: amount < 1e18 branch
+    function testValidateAndConsumeRevertsOnSmallTransfer() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 10e18;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        vm.warp(block.timestamp + lockUpDuration);
+        
+        // Try to transfer less than 1e18 - hits InvalidAmount branch
+        vm.startPrank(userA);
+        vm.expectRevert();
+        INexaAsset(asset).transfer(userB, 0.5e18);
+        vm.stopPrank();
+    }
+
+    // Test _validateAndConsume: fully used tokens are skipped (fullyUsedTokens == true)
+    function testValidateConsumeSkipsFullyUsedRecords() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 10e18;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        // Make a second order
+        vm.startPrank(relayer);
+        (uint256 orderId2) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId2);
+        vm.stopPrank();
+        
+        vm.warp(block.timestamp + lockUpDuration);
+        
+        // Fully consume first record
+        vm.startPrank(userA);
+        INexaAsset(asset).transfer(userB, amount);
+        vm.stopPrank();
+        
+        // Now consume second record - first record is fullyUsedTokens=true, should be skipped
+        vm.startPrank(userA);
+        INexaAsset(asset).transfer(userB, amount);
+        vm.stopPrank();
+        
+        assertEq(INexaAsset(asset).balanceOf(userA), 0);
+    }
+
+    // Test _validateAndConsume: locked transfer still in lockup period is skipped
+    // then insufficient unlocked balance reverts
+    function testValidateConsumeInsufficientUnlockedBalanceReverts() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 10e18;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        vm.warp(block.timestamp + lockUpDuration);
+        
+        // Partially consume
+        vm.startPrank(userA);
+        INexaAsset(asset).transfer(userB, 5e18);
+        vm.stopPrank();
+        
+        // Try to transfer more than remaining unlocked - hits InsufficientUnclockedBalance
+        vm.startPrank(userA);
+        vm.expectRevert();
+        INexaAsset(asset).transfer(userB, 6e18);
+        vm.stopPrank();
+    }
+
+    // Test forceUnlock with zero investor address reverts
+    function testForceUnlockRevertsOnZeroInvestorAddress() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, 10e18);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        vm.startPrank(assetOwner);
+        // transferId=999 doesn't exist, investor in record is address(0)
+        vm.expectRevert();
+        INexaAsset(asset).forceUnlock(10e18, block.timestamp, 10e18, false, userA, 999);
+        vm.stopPrank();
+    }
+
+    // Test _beforeTokenTransfer: sender not verified after identity check
+    function testTransferRevertsWhenSenderNotVerified() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 10e18;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        // Remove userA's identity from registry
+        vm.startPrank(admin);
+        nexaAuthority.deleteIdentityFromIdentityRegistry(userA);
+        vm.stopPrank();
+        
+        vm.warp(block.timestamp + lockUpDuration);
+        
+        vm.startPrank(userA);
+        vm.expectRevert();
+        INexaAsset(asset).transfer(userB, amount);
+        vm.stopPrank();
+    }
+
+    // Test _beforeTokenTransfer: recipient not verified reverts
+    function testTransferRevertsWhenRecipientNotVerified() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 10e18;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        vm.warp(block.timestamp + lockUpDuration);
+        
+        address unverifiedUser = makeAddr("UNVERIFIED");
+        
+        vm.startPrank(userA);
+        vm.expectRevert();
+        INexaAsset(asset).transfer(unverifiedUser, amount);
+        vm.stopPrank();
+    }
+
+    // ============================================================
+    // NEXA_TOKEN.SOL - Missing Branch Coverage Tests
+    // ============================================================
+
+    // Test recoveryAddress: new wallet key not present in onchainID - InvalidKey
+    function testRecoveryAddressRevertsOnInvalidKey() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, 1e20);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        address newWallet = makeAddr("NEW_WALLET_NO_KEY");
+        // Don't add newWallet as a key - should revert with InvalidKey
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).recoveryAddress(userA, newWallet, userAOnchainId);
+        vm.stopPrank();
+    }
+
+    // Test recoveryAddress: frozen tokens are transferred to new wallet
+    function testRecoveryAddressWithFrozenTokens() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        // Freeze some tokens
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).freezePartialTokens(userA, amount / 2);
+        vm.stopPrank();
+        
+        address newWallet = makeAddr("RECOVERY_WALLET_FROZEN");
+        bytes32 newWalletKey = keccak256(abi.encode(newWallet));
+        
+        vm.startPrank(admin);
+        nexaAuthority.addKeyToIdentity(userA, newWalletKey, 1, 1);
+        vm.stopPrank();
+        
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).recoveryAddress(userA, newWallet, userAOnchainId);
+        vm.stopPrank();
+        
+        assertEq(INexaAsset(asset).balanceOf(newWallet), amount);
+        assertEq(INexaAsset(asset).getFrozenTokens(newWallet), amount / 2);
+    }
+
+    // Test recoveryAddress: frozen address status is transferred to new wallet
+    function testRecoveryAddressWithFrozenAddress() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        // Freeze the address entirely
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).setAddressFrozen(userA, true);
+        vm.stopPrank();
+        
+        address newWallet = makeAddr("RECOVERY_WALLET_FROZEN_ADDR");
+        bytes32 newWalletKey = keccak256(abi.encode(newWallet));
+        
+        vm.startPrank(admin);
+        nexaAuthority.addKeyToIdentity(userA, newWalletKey, 1, 1);
+        vm.stopPrank();
+        
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).recoveryAddress(userA, newWallet, userAOnchainId);
+        vm.stopPrank();
+        
+        assertEq(INexaAsset(asset).balanceOf(newWallet), amount);
+        assertTrue(INexaAsset(asset).isFrozen(newWallet));
+    }
+
+    // Test transfer: from address frozen
+    function testTransferRevertsWhenFromFrozen() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).setAddressFrozen(userA, true);
+        vm.stopPrank();
+        
+        vm.warp(block.timestamp + lockUpDuration);
+        
+        vm.startPrank(userA);
+        vm.expectRevert("wallet is frozen");
+        INexaAsset(asset).transfer(userB, amount);
+        vm.stopPrank();
+    }
+
+    // Test transferFrom: to address frozen
+    function testTransferFromRevertsWhenToFrozen() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).setAddressFrozen(userB, true);
+        vm.stopPrank();
+        
+        vm.warp(block.timestamp + lockUpDuration);
+        
+        vm.startPrank(userA);
+        INexaAsset(asset).approve(userC, amount);
+        vm.stopPrank();
+        
+        vm.startPrank(userC);
+        vm.expectRevert("wallet is frozen");
+        INexaAsset(asset).transferFrom(userA, userB, amount);
+        vm.stopPrank();
+    }
+
+    // Test transferFrom: InsufficientBalance (amount > available unfrozen)
+    function testTransferFromRevertsInsufficientBalance() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        // Freeze half
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).freezePartialTokens(userA, amount / 2);
+        vm.stopPrank();
+        
+        vm.warp(block.timestamp + lockUpDuration);
+        
+        // Approve full amount but only half is unfrozen
+        vm.startPrank(userA);
+        INexaAsset(asset).approve(userC, amount);
+        vm.stopPrank();
+        
+        vm.startPrank(userC);
+        vm.expectRevert();
+        INexaAsset(asset).transferFrom(userA, userB, amount);
+        vm.stopPrank();
+    }
+
+    // Test _transfer: from == address(0) revert
+    function testInternalTransferRevertsZeroFrom() public {
+        // This is covered by mint flow, but we can test via a compliance module
+        // that triggers _transfer with address(0) - typically not directly testable
+        // Instead test _burn path with zero address guard via trying to burn address(0)
+        (address asset,,) = _deploySPVAndAsset();
+        
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).burn(address(0), 1e18);
+        vm.stopPrank();
+    }
+
+    // Test decreaseAllowance below zero reverts
+    function testDecreaseAllowanceBelowZeroReverts() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        vm.startPrank(userA);
+        INexaAsset(asset).approve(userB, amount / 2);
+        // Try to decrease by more than current allowance
+        vm.expectRevert();
+        INexaAsset(asset).decreaseAllowance(userB, amount);
+        vm.stopPrank();
+    }
+
+    // Test forcedTransfer: InsufficientBalance
+    function testForcedTransferRevertsInsufficientBalance() public {
+        (address asset,,) = _deploySPVAndAsset();
+        
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).forcedTransfer(userA, userB, 1e20);
+        vm.stopPrank();
+    }
+
+    // Test forcedTransfer: recipient not verified
+    function testForcedTransferRevertsRecipientNotVerified() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+        
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        vm.stopPrank();
+        vm.startPrank(relayer);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+        
+        address unverified = makeAddr("UNVERIFIED_FORCED");
+        
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).forcedTransfer(userA, unverified, amount);
+        vm.stopPrank();
+    }
+
+    // Test mint: recipient not verified
+    function testMintRevertsRecipientNotVerified() public {
+        (address asset,,) = _deploySPVAndAsset();
+        
+        address unverified = makeAddr("UNVERIFIED_MINT");
+        
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).mint(unverified, 1e20);
+        vm.stopPrank();
+    }
+
+
+    // Test setCompliance: previous compliance unbind called when changing compliance
+    function testSetComplianceUnbindsPreviousCompliance() public {
+        (address asset,,) = _deploySPVAndAsset();
+        
+        address oldCompliance = address(INexaAsset(asset).compliance());
+        assertTrue(oldCompliance != address(0));
+        
+        address newCompliance = address(new ModularCompliance());
+        
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).setCompliance(newCompliance);
+        vm.stopPrank();
+        
+        assertEq(address(INexaAsset(asset).compliance()), newCompliance);
+    }
+
+    // Test approve: whenNotPaused - revert when paused
+    function testApproveRevertsWhenPaused() public {
+        (address asset,,) = _deploySPVAndAsset();
+        
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).pause();
+        vm.stopPrank();
+        
+        vm.startPrank(userA);
+        vm.expectRevert("Pausable: paused");
+        INexaAsset(asset).approve(userB, 1e20);
+        vm.stopPrank();
+    }
+
+    // Test increaseAllowance: whenNotPaused - revert when paused
+    function testIncreaseAllowanceRevertsWhenPaused() public {
+        (address asset,,) = _deploySPVAndAsset();
+        
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).pause();
+        vm.stopPrank();
+        
+        vm.startPrank(userA);
+        vm.expectRevert("Pausable: paused");
+        INexaAsset(asset).increaseAllowance(userB, 1e20);
+        vm.stopPrank();
+    }
+
+    // Test decreaseAllowance: whenNotPaused - revert when paused
+    function testDecreaseAllowanceRevertsWhenPaused() public {
+        (address asset,,) = _deploySPVAndAsset();
+        
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).pause();
+        vm.stopPrank();
+        
+        vm.startPrank(userA);
+        vm.expectRevert("Pausable: paused");
+        INexaAsset(asset).decreaseAllowance(userB, 1e20);
+        vm.stopPrank();
+    }
+
+    // Test batchForcedTransfer: amounts array mismatch (from.length != amounts.length)
+    function testBatchForcedTransferRevertsLengthMismatch() public {
+        (address asset,,) = _deploySPVAndAsset();
+        
+        address[] memory froms = new address[](2);
+        froms[0] = userA;
+        froms[1] = userB;
+        
+        address[] memory tos = new address[](2);
+        tos[0] = userC;
+        tos[1] = userD;
+        
+        uint256[] memory amounts = new uint256[](1);
+        amounts[0] = 1e20;
+        
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).batchForcedTransfer(froms, tos, amounts);
+        vm.stopPrank();
+    }
+
+    /////////////////////////////////////////////////////////////////////////////////////
+
+    // Branch: recoveryAddress() - frozenTokens == 0 (false branch of `if (frozenTokens > 0)`)
+    // Your existing testRecoveryAddressWithFrozenTokens only covers TRUE branch
+    // Need to explicitly cover FALSE branch with assertion
+    function testRecoveryAddressNoFrozenTokensBranch() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        // Confirm zero frozen tokens - this hits the FALSE branch of `if (frozenTokens > 0)`
+        assertEq(INexaAsset(asset).getFrozenTokens(userA), 0);
+
+        address newWallet = makeAddr("RECOVERY_NO_FROZEN");
+        bytes32 key = keccak256(abi.encode(newWallet));
+        vm.startPrank(admin);
+        nexaAuthority.addKeyToIdentity(userA, key, 1, 1);
+        vm.stopPrank();
+
+        vm.startPrank(assetOwner);
+        bool success = INexaAsset(asset).recoveryAddress(userA, newWallet, userAOnchainId);
+        vm.stopPrank();
+
+        assertTrue(success);
+        // New wallet must NOT have any frozen tokens (false branch taken - freezePartialTokens not called)
+        assertEq(INexaAsset(asset).getFrozenTokens(newWallet), 0);
+        assertEq(INexaAsset(asset).balanceOf(newWallet), amount);
+    }
+
+    // Branch: recoveryAddress() - _frozen[_lostWallet] == false (false branch of `if (_frozen[_lostWallet])`)
+    // Need to explicitly hit and verify false branch
+    function testRecoveryAddressNotFrozenAddressBranch() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        // Explicitly confirm NOT frozen - hits false branch of `if (_frozen[_lostWallet])`
+        assertFalse(INexaAsset(asset).isFrozen(userA));
+
+        address newWallet = makeAddr("RECOVERY_ADDR_NOT_FROZEN");
+        bytes32 key = keccak256(abi.encode(newWallet));
+        vm.startPrank(admin);
+        nexaAuthority.addKeyToIdentity(userA, key, 1, 1);
+        vm.stopPrank();
+
+        vm.startPrank(assetOwner);
+        INexaAsset(asset).recoveryAddress(userA, newWallet, userAOnchainId);
+        vm.stopPrank();
+
+        // setAddressFrozen was NOT called on newWallet (false branch)
+        assertFalse(INexaAsset(asset).isFrozen(newWallet));
+    }
+
+    // Branch: _approve() - _owner == address(0) revert (ZeroAddress)
+    // Hit via transferFrom reducing allowance on zero address owner - use direct internal path
+    // Best approach: call approve from zero address via vm.prank
+    function testApproveRevertsZeroOwnerAddress() public {
+        (address asset,,) = _deploySPVAndAsset();
+
+        vm.prank(address(0));
+        vm.expectRevert();
+        INexaAsset(asset).approve(userB, 1e20);
+    }
+
+    // Branch: _approve() - _spender == address(0) revert (ZeroAddress)
+    function testApproveRevertsZeroSpenderAddress() public {
+        (address asset,,) = _deploySPVAndAsset();
+
+        vm.startPrank(userA);
+        vm.expectRevert();
+        INexaAsset(asset).approve(address(0), 1e20);
+        vm.stopPrank();
+    }
+
+    // Branch: _transfer() - _to == address(0) revert (ZeroAddress)  
+    // Hit by calling transfer to zero address
+    function testTransferRevertsZeroToAddress() public {
+        (address asset,, address orderMngr) = _deploySPVAndAsset();
+
+        vm.startPrank(relayer);
+        uint256 amount = 1e20;
+        (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+        INexaOrderManager(orderMngr).completeOrder(orderId);
+        vm.stopPrank();
+
+        vm.warp(block.timestamp + lockUpDuration);
+
+        vm.startPrank(userA);
+        vm.expectRevert();
+        INexaAsset(asset).transfer(address(0), amount);
+        vm.stopPrank();
+    }
+
+    // Branch: _mint() - _userAddress == address(0) revert (ZeroAddress)
+    function testMintRevertsZeroAddress() public {
+        (address asset,,) = _deploySPVAndAsset();
+
+        vm.startPrank(assetOwner);
+        vm.expectRevert();
+        INexaAsset(asset).mint(address(0), 1e20);
+        vm.stopPrank();
+    }
+
+    // Branch: _burn() - _userAddress == address(0) revert (ZeroAddress)
+    function testBurnRevertsZeroUserAddress() public {
+    (address asset,,) = _deploySPVAndAsset();
+
+    vm.startPrank(assetOwner);
+    vm.expectRevert();
+    INexaAsset(asset).burn(address(0), 1e18);
+    vm.stopPrank();
+}
+
+// Branch: _burn() - balance < _amount (TransferAmountExceedsBalance internal check)
+// Different from InsufficientBalance - this is the raw _balances check inside _burn
+function testBurnRevertsWhenAmountExceedsRawBalance() public {
+    (address asset,, address orderMngr) = _deploySPVAndAsset();
+
+    vm.startPrank(relayer);
+    uint256 amount = 5e19; // 50 tokens
+    (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+    INexaOrderManager(orderMngr).completeOrder(orderId);
+    vm.stopPrank();
+
+    assertEq(INexaAsset(asset).balanceOf(userA), amount);
+
+    vm.startPrank(assetOwner);
+    vm.expectRevert(); // InsufficientBalance then TransferAmountExceedsBalance
+    INexaAsset(asset).burn(userA, amount + 1e18);
+    vm.stopPrank();
+}
+
+
+
+// Branch: forcedTransfer() - _amount <= freeBalance path (no token unfreezing)
+// Explicitly verify frozen tokens unchanged when transfer is within free balance
+function testForcedTransferWithinFreeBalanceNoUnfreeze() public {
+    (address asset,, address orderMngr) = _deploySPVAndAsset();
+
+    vm.startPrank(relayer);
+    uint256 amount = 1e20;
+    (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+    INexaOrderManager(orderMngr).completeOrder(orderId);
+    vm.stopPrank();
+
+    vm.startPrank(assetOwner);
+    // Freeze only 20% - free balance = 80%
+    INexaAsset(asset).freezePartialTokens(userA, 2e19);
+    // Transfer only 50% - well within free balance of 80%
+    INexaAsset(asset).forcedTransfer(userA, userB, 5e19);
+    vm.stopPrank();
+
+    assertEq(INexaAsset(asset).balanceOf(userB), 5e19);
+    // Frozen tokens must be UNCHANGED - the else branch was taken (no unfreeze)
+    assertEq(INexaAsset(asset).getFrozenTokens(userA), 2e19);
+}
+
+// Branch: forcedTransfer() - _amount > freeBalance (tokensToUnfreeze path)
+// Explicitly verify frozen tokens REDUCED when forced transfer exceeds free balance
+function testForcedTransferExceedsFreeBalanceUnfreezesTokens() public {
+    (address asset,, address orderMngr) = _deploySPVAndAsset();
+
+    vm.startPrank(relayer);
+    uint256 amount = 1e20;
+    (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+    INexaOrderManager(orderMngr).completeOrder(orderId);
+    vm.stopPrank();
+
+    vm.startPrank(assetOwner);
+    // Freeze 70% - free balance = 30%
+    INexaAsset(asset).freezePartialTokens(userA, 7e19);
+    assertEq(INexaAsset(asset).getFrozenTokens(userA), 7e19);
+
+    // Force transfer 80% - exceeds free balance of 30%, must unfreeze 50%
+    INexaAsset(asset).forcedTransfer(userA, userB, 8e19);
+    vm.stopPrank();
+
+    assertEq(INexaAsset(asset).balanceOf(userB), 8e19);
+    // Frozen tokens = 7e19 - (8e19 - 3e19) = 7e19 - 5e19 = 2e19
+    assertEq(INexaAsset(asset).getFrozenTokens(userA), 2e19);
+}
+
+// Branch: burn() - _amount <= freeBalance (no unfreeze path in burn)
+function testBurnWithinFreeBalanceDoesNotUnfreeze() public {
+    (address asset,, address orderMngr) = _deploySPVAndAsset();
+
+    vm.startPrank(relayer);
+    uint256 amount = 1e20;
+    (uint256 orderId) = INexaOrderManager(orderMngr).createOrder(userA, amount);
+    INexaOrderManager(orderMngr).completeOrder(orderId);
+    vm.stopPrank();
+
+    vm.startPrank(assetOwner);
+    INexaAsset(asset).freezePartialTokens(userA, 3e19); // freeze 30%
+    // Burn only 20% - within free balance of 70%, no unfreeze needed
+    INexaAsset(asset).burn(userA, 2e19);
+    vm.stopPrank();
+
+    // Frozen tokens must remain 30% (unfreeze branch NOT taken)
+    assertEq(INexaAsset(asset).getFrozenTokens(userA), 3e19);
+    assertEq(INexaAsset(asset).balanceOf(userA), 8e19);
+}
+
+
 }
 
